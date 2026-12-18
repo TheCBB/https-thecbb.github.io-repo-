@@ -2,7 +2,7 @@
 
 Own project. Not part of the Constraint Finder and not hosted under it (Chad, 2026-12-08: keep the two apart).
 
-An owner enters an annual revenue goal, price, capacity, and conversion rates and sees what the goal takes each selling day: people to reach, conversations to hold, sales to close. Three models (sales-led, subscription, direct-to-consumer). Conversion rates are defaults the user overwrites. Purpose: the live demo for Chad's webinar on reaching your first million or your next, with one call to action, a call with Chad to walk through your numbers.
+An owner enters an annual revenue goal, price, capacity, and conversion rates and sees what the goal takes each selling day: people to reach, conversations to hold, sales to close. Three models (sales-led, subscription, direct-to-consumer). Conversion rates are defaults the user overwrites. A seasonality pattern (even, holiday, summer, B2B, or 12 custom numbers) spreads sales across the months and checks capacity against the busiest month. Subscription and direct-to-consumer can optionally show ad and product costs. Purpose: the live demo for Chad's webinar on reaching your first million or your next, with one call to action, a call with Chad to walk through your numbers.
 
 ## Layout
 - `public/index.html`: the whole tool. Email gate (first name + email, honeypot, consent line), calculator, book-a-call CTA to https://cbb.services/ops#book. Inputs persist in the visitor's browser only. Single file, no build step, no external assets.
