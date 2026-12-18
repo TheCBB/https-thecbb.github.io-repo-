@@ -228,7 +228,7 @@ body.rlock main > section, body.rlock main > p.note{filter:blur(8px);pointer-eve
           <div class="f" data-m="sales dtc"><label>Refunds or lost revenue (%)<input type="number" id="refund"></label></div>
         </div>
 
-        <div class="sec">
+        <div class="sec f" data-m="sales sub">
           <h2>Recurring</h2>
           <div class="f" data-m="sales"><label>How recurring revenue is sold
             <select id="recMode">
@@ -241,6 +241,14 @@ body.rlock main > section, body.rlock main > p.note{filter:blur(8px);pointer-eve
           <div class="f" data-m="sales sub" data-rec="attached separate"><label>Existing recurring customers<input type="number" id="startCust"></label></div>
           <div class="f" data-m="sales sub" data-rec="attached separate"><label>Monthly churn (%)<input type="number" id="churn"></label></div>
           <div class="f" data-m="sales sub"><label>Months before your first sale this year<input type="number" id="ramp"></label></div>
+        </div>
+
+        <div class="sec f" data-m="sub dtc">
+          <h2>Costs</h2>
+          <div class="f" data-m="dtc"><label>Product and shipping cost (% of order)<input type="number" id="cogs" inputmode="decimal"></label></div>
+          <div class="f" data-m="sub"><label>Gross margin on subscriptions (%)<input type="number" id="gm" inputmode="decimal"></label></div>
+          <label>Paid traffic cost per visitor ($)<input type="number" id="cpv" inputmode="decimal" step="0.01"></label>
+          <p class="hint">Ad spend divided by the visitors it brings. Enter 0 if your traffic is free. The starting values are examples, not benchmarks.</p>
         </div>
 
         <div class="sec">
@@ -314,7 +322,7 @@ body.rlock main > section, body.rlock main > p.note{filter:blur(8px);pointer-eve
         </div>
       </section>
 
-      <p class="note">Revenue only. This does not show whether sales cover your costs. Default conversion rates are starting values. The one-person thresholds (one sale a day is manageable, two is a stretch) are assumptions. Your inputs are saved in this browser only.</p>
+      <p class="note" id="note">Revenue only. This does not show whether sales cover your costs. Default conversion rates are starting values. The one-person thresholds (one sale a day is manageable, two is a stretch) are assumptions. Your inputs are saved in this browser only.</p>
     </main>
   </div>
 
@@ -325,7 +333,8 @@ body.rlock main > section, body.rlock main > p.note{filter:blur(8px);pointer-eve
 const $ = id => document.getElementById(id);
 const fmt = x => isFinite(x) ? Math.round(x).toLocaleString('en-US') : '∞';
 const dec = x => !isFinite(x) ? '∞' : (x >= 10 ? Math.round(x).toLocaleString('en-US') : x.toFixed(1));
-const usd = x => isFinite(x) ? '$' + Math.round(x).toLocaleString('en-US') : '∞';
+const usd = x => isFinite(x) ? (x < 0 ? '-$' : '$') + Math.abs(Math.round(x)).toLocaleString('en-US') : '∞';
+const usd2 = x => isFinite(x) ? '$' + x.toFixed(2) : '∞';
 const sum = a => a.reduce((x, y) => x + y, 0);
 const need = (x, rate) => rate > 0 ? Math.ceil(x / (rate / 100) - 1e-9) : Infinity;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -365,7 +374,8 @@ const MODELS = {
   }
 };
 const DEF = {goal:120000, days:230, price:5000, aov:80, opc:1.3, refund:5, recShare:40,
-             mrr:99, startCust:0, churn:3, ramp:2, cap1:100, meetCap:3};
+             mrr:99, startCust:0, churn:3, ramp:2, cap1:100, meetCap:3,
+             cogs:55, gm:80, cpv:0.5};
 const RATE_DEF = {see:5, eng:20, meet:50, prop:30, v2s:2, s2p:30, v2c:5, c2p:40};
 const RATE_KEYS = Object.values(MODELS).flatMap(m => m.rates.map(r => r.k));
 const KEY = 'rgc-calc-v2';
@@ -506,6 +516,20 @@ function render(){
   const rateList = M.rates.map(rt => ({...rt, rate: v[rt.k]}));
   const bottom = M.nodes[K].toLowerCase();
 
+  // Unit economics for online models: product cost or gross margin, and paid traffic.
+  const econ = isSub || isDtc;
+  const marginPct = isDtc ? 1 - r(v.cogs) : (isSub ? r(v.gm) : 1);
+  const adSpend = econ && isFinite(vals[0]) ? vals[0] * Math.max(0, v.cpv) : 0;
+  const newCust = vals[K];
+  const cac = (econ && isFinite(newCust) && newCust > 0) ? adSpend / newCust : 0;
+  const gross = isFinite(proj) ? proj * marginPct : Infinity;
+  const profit = gross - adSpend;
+  const beCpv = (econ && isFinite(vals[0]) && vals[0] > 0) ? gross / vals[0] : 0;    // cost per visitor where year-one profit hits 0
+  const custMargin = isSub ? mrr * marginPct : 0;                                  // monthly gross profit per subscriber
+  const payback = (isSub && custMargin > 0) ? cac / custMargin : Infinity;
+  const ltv = (isSub && custMargin > 0 && v.churn > 0) ? custMargin / r(v.churn) : Infinity;
+  const ltvCac = cac > 0 ? ltv / cac : Infinity;
+
   // Daily tiles.
   const palette = [['#00ABC5','#0892B5'],['#0B72A6','#084E7F'],['#2A3A8E','#1B2560'],['#32B14A','#05572D'],['#F36F26','#EF403B']];
   $('daily').innerHTML = M.nodes.map((nm, i) => {
@@ -538,13 +562,30 @@ function render(){
     if (sd > 2) add('bad', `${dec(sd)} sales a day at this price is beyond one person. Raise the price or change the offer first.`);
     else if (sd > 1) add('warn', `${dec(sd)} sales a day means outreach every working day with no slow weeks.`);
   }
+  let econLoss = false;
+  if (econ && isFinite(profit) && isFinite(closes) && closes > 0){
+    if (isDtc && profit < 0){
+      econLoss = true;
+      add('bad', `At ${usd2(v.cpv)} a visitor, ads cost ${usd(adSpend)} a year against ${usd(gross)} gross profit. You lose ${usd(-profit)} before rent, software, or pay. Break-even is ${usd2(beCpv)} a visitor.`);
+    } else if (isDtc && adSpend > 0 && profit < 0.1 * proj){
+      add('warn', `After product and ads you keep ${usd(profit)}, ${Math.round(profit / proj * 100)}% of revenue. Break-even is ${usd2(beCpv)} a visitor.`);
+    }
+    if (isSub && cac > 0){
+      if (ltvCac < 1){ econLoss = true; add('bad', `Each subscriber costs ${usd(cac)} to win and earns ${usd(ltv)} gross profit over their life. Every signup loses money.`); }
+      else if (ltvCac < 3) add('warn', `Lifetime value is ${ltvCac.toFixed(1)}× what a subscriber costs to win. Below 3× leaves little room for other costs.`);
+      if (payback > 12 && ltvCac >= 1) add('warn', `A subscriber takes ${dec(payback)} months to pay back what it cost to win them.`);
+      if (profit < 0 && ltvCac >= 1) add('warn', `Year one ends at ${usd(profit)} after ads. Subscribers earn it back later, so you need cash to cover the gap.`);
+    }
+  }
   const head = {
     ok: isSales ? 'Within reach for one person at these numbers.' : 'The traffic number is the test. Check it against what you generate today.',
     warn: 'Possible, but tight.',
     bad: 'Not reachable as entered.'
   }[sev];
+  const headTxt = (sev === 'bad' && econLoss && reasons.length === reasons.filter(t => /lose|loses/.test(t)).length)
+    ? 'Reachable, but it loses money as entered.' : head;
   const tail = sev === 'ok' ? '' : ` <a href="${BOOK_URL}" target="_blank" rel="noopener" class="verdict-book">Struggling with this? Book a call with Chad.</a>`;
-  $('verdict').innerHTML = `<div class="verdict ${sev}"><b>${head}</b>${reasons.length ? `<ul>${reasons.map(t => `<li>${t}</li>`).join('')}</ul>` : `<span>Reach and meetings fit inside your daily limits.</span>`}${tail}</div>`;
+  $('verdict').innerHTML = `<div class="verdict ${sev}"><b>${headTxt}</b>${reasons.length ? `<ul>${reasons.map(t => `<li>${t}</li>`).join('')}</ul>` : `<span>Reach and meetings fit inside your daily limits.</span>`}${tail}</div>`;
 
   // Funnel.
   $('funnel').innerHTML = funnelSVG(M.nodes, vals, rateList, days);
@@ -553,7 +594,8 @@ function render(){
   const flags = [];
   if (recNew > 0 && mrr > 0) flags.push(['warn', `Recurring pays back slowly in year one. A monthly plan sold at your first sale pays about ${usd(effM * mrr)} this year before churn. Next year it starts at full value.`]);
   if (isFinite(proj) && proj < v.goal * 0.995) flags.push(['bad', `Projection is ${usd(proj)}, short of the goal.`]);
-  if (isDtc) flags.push(['warn', 'Order value, orders per customer, and refund rate are defaults. Replace them with your figures before relying on the order count.']);
+  if (isDtc) flags.push(['warn', 'Order value, orders per customer, refund rate, product cost, and cost per visitor start as examples. Replace them with your figures before relying on the order count or profit.']);
+  if (isSub && econ) flags.push(['warn', 'Gross margin and cost per visitor start as examples. Replace them with your figures before relying on payback or profit.']);
   if (!flags.length) flags.push(['ok', 'No input warnings.']);
   $('flags').innerHTML = flags.map(([c, t]) => `<div class="flag ${c}">${t}</div>`).join('');
 
@@ -567,7 +609,21 @@ function render(){
   else if (recMode === 'attached') kpis.push(['Year-one revenue per sale', usd(perClose), '']);
   else kpis.push([isSub ? 'New subscribers per month' : 'New recurring customers per month', (mrr > 0 && n > 0) ? n.toFixed(1) : '0', '']);
   if (!isDtc && mrr > 0) kpis.push(['Recurring ARR at year end', usd(path[11] * mrr * 12), '']);
+  if (econ){
+    kpis.push([isDtc ? 'Gross profit after product cost' : 'Gross profit', usd(gross), '']);
+    if (adSpend > 0){
+      kpis.push(['Ad spend per year', usd(adSpend), '']);
+      kpis.push([isDtc ? 'Ad cost per new customer' : 'Ad cost per subscriber', usd(cac), '']);
+    }
+    kpis.push([adSpend > 0 ? 'Profit after ads, year one' : 'Profit before other costs', usd(profit), profit >= 0 ? 'ok' : 'bad']);
+    if (isSub && cac > 0) kpis.push(['Months to pay back', dec(payback), payback <= 12 ? 'ok' : 'bad']);
+  }
   $('kpis').innerHTML = kpis.map(([l, val, c]) => `<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${val}</div></div>`).join('');
+
+  $('note').textContent = (econ
+    ? 'Profit here counts product cost or gross margin and paid traffic only. It leaves out rent, software, pay, and taxes.'
+    : 'Revenue only. This does not show whether sales cover your costs.') +
+    ' Default conversion rates are starting values. The one-person thresholds (one sale a day is manageable, two is a stretch) are assumptions. Your inputs are saved in this browser only.';
 
   // Levers: what one percentage point at each stage is worth, holding reach where it is.
   // Closes scale with each rate, so +1 point at stage i adds closes / rate_i. The lowest rate is the most sensitive.
@@ -607,7 +663,9 @@ function render(){
     model, rec_mode: recMode, goal: v.goal, price: isDtc ? v.aov : v.price, mrr,
     closes_per_year: isFinite(closes) ? closes : null,
     reach_per_day: isFinite(visDay) ? Math.round(visDay * 10) / 10 : null,
-    verdict: sev, projected: isFinite(proj) ? Math.round(proj) : null
+    verdict: sev, projected: isFinite(proj) ? Math.round(proj) : null,
+    ad_spend: econ ? Math.round(adSpend) : null,
+    profit_after_ads: econ && isFinite(profit) ? Math.round(profit) : null
   };
 }
 
