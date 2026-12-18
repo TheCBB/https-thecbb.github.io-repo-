@@ -1,0 +1,9 @@
+{
+  "name": "cbb-revenue-goal",
+  "private": true,
+  "type": "module",
+  "description": "Revenue Goal Calculator: static page plus serverless forwarder to a GoHighLevel inbound webhook, with an anonymous A/B event counter in Vercel Blob.",
+  "dependencies": {
+    "@vercel/blob": "^2.0.0"
+  }
+}
